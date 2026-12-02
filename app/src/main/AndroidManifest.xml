@@ -98,6 +98,25 @@
             android:turnScreenOn="true"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode" />
 
+        <!--
+            Share → CallIQ: Google's Phone app keeps its call recordings private, so the counselor
+            shares a recording here and it is uploaded beside its call in the panel.
+        -->
+        <activity
+            android:name=".ShareRecordingActivity"
+            android:exported="true"
+            android:label="Send to panel"
+            android:theme="@style/Theme.Calliq.Popup"
+            android:excludeFromRecents="true"
+            android:taskAffinity=".share">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".CallReceiver"
             android:exported="true">
