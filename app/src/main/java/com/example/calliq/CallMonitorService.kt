@@ -120,7 +120,12 @@ class CallMonitorService : Service() {
         }
         // Picked up mid-call (just started, or restarted by Android): resume the heartbeat.
         handler.post(beat)
+        // The panel can run this phone's power dialer (Calls → Dialer).
+        DialRemote.start(this)
+        dialRemoteOn = true
     }
+
+    private var dialRemoteOn = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!foreground || !CallIqConfig.monitorEnabled(this)) {
@@ -138,6 +143,7 @@ class CallMonitorService : Service() {
         handler.removeCallbacks(beat)
         receiver?.let { try { unregisterReceiver(it) } catch (e: Throwable) { } }
         receiver = null
+        if (dialRemoteOn) { DialRemote.stop(); dialRemoteOn = false }
         super.onDestroy()
     }
 

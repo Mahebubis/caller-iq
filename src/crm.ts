@@ -155,6 +155,10 @@ export const native = {
   playAudio: (b64: string): Promise<number> => CrmBridge.playAudio(b64),
   stopAudio: (): Promise<void> => CrmBridge.stopAudio(),
   saveDownload: (name: string, mime: string, content: string): Promise<string> => CrmBridge.saveDownload(name, mime, content),
+  /** Orders from the panel's Dialer tab not handled yet. */
+  takeRemote: (): Promise<{ cmd: string; list_id: number | null }[]> => (CrmBridge?.takeRemote ? CrmBridge.takeRemote() : Promise.resolve([])),
+  /** What the power dialer is doing, for the panel to show. */
+  setDialerState: (json: string): void => { if (CrmBridge?.setDialerState) CrmBridge.setDialerState(json); },
   events: CrmBridge ? new NativeEventEmitter(CrmBridge) : null,
 };
 

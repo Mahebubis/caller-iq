@@ -56,6 +56,15 @@ class CrmBridgeModule(reactContext: ReactApplicationContext) :
             return k.isNotEmpty() && k == parts[0] && System.currentTimeMillis() - at < 3 * 3600 * 1000L
         }
 
+        /** The panel sent an order (DialRemote queued it): JS takes the queue with takeRemote(). */
+        fun emitRemote() {
+            val ctx = instance?.reactApplicationContext ?: return
+            if (!ctx.hasActiveReactInstance()) return
+            try {
+                ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("CallIQRemote", Arguments.createMap())
+            } catch (_: Throwable) {}
+        }
+
         /** A key a hardware keyboard sent; JS ignores it while a text box has focus. */
         fun emitKey(key: String, ctrl: Boolean, shift: Boolean) {
             val ctx = instance?.reactApplicationContext ?: return
@@ -117,9 +126,33 @@ class CrmBridgeModule(reactContext: ReactApplicationContext) :
                 androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
             )
         } catch (_: Throwable) {}
+        // The panel's power-dialer orders reach the app while it is open, service or not.
+        DialRemote.start(reactContext)
     }
 
     override fun getName(): String = "CrmBridge"
+
+    /* ── the panel running this phone's power dialer (see DialRemote) ── */
+
+    /** Orders from the panel not handled yet, oldest first: [{ cmd, list_id }]. */
+    @ReactMethod
+    fun takeRemote(promise: Promise) {
+        val arr = Arguments.createArray()
+        while (true) {
+            val c = DialRemote.pending.poll() ?: break
+            arr.pushMap(Arguments.createMap().apply {
+                putString("cmd", c.cmd)
+                if (c.listId != null) putInt("list_id", c.listId) else putNull("list_id")
+            })
+        }
+        promise.resolve(arr)
+    }
+
+    /** What the power dialer is doing (JSON), reported to the panel with the next poll. */
+    @ReactMethod
+    fun setDialerState(json: String) {
+        DialRemote.state = json
+    }
 
     /* ── files ── */
 

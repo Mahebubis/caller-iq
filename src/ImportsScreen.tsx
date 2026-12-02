@@ -205,6 +205,8 @@ export interface DialerInfo {
   at: number;
   current: { name: string; number: string; segment: string } | null;
   next: { name: string; number: string } | null;
+  /** The calling list it is working through. */
+  listId?: number | null;
 }
 
 const PER_PAGE = 100;
@@ -889,7 +891,7 @@ const ImportsScreen = forwardRef<ImportsHandle, Props>(({ active, syncEndpoint, 
     const nx = byId.get(auto.ids[auto.pos + 1]);
     const seg = lists.find((l) => l.id === openId)?.name || '';
     onDialerChange({
-      phase: auto.phase, pos: auto.pos, total: auto.ids.length, at: auto.at,
+      phase: auto.phase, pos: auto.pos, total: auto.ids.length, at: auto.at, listId: openId,
       current: cur ? { name: cur.name, number: dialNumber(cur) || cur.phone_norm, segment: seg } : null,
       next: nx ? { name: nx.name, number: dialNumber(nx) || nx.phone_norm } : null,
     });
