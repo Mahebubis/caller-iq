@@ -109,6 +109,10 @@ object CallLogHelper {
                     }
 
                     val idempotencyKey = "${number}_${date}"
+                    if (date > newest) newest = date
+
+                    // A call on the SIM this phone does not track (e.g. the personal SIM) stays on the phone.
+                    if (!CallIqConfig.tracksSim(context, sim)) continue
 
                     CallSyncWorker.schedule(
                         context = context,
@@ -128,7 +132,6 @@ object CallLogHelper {
 
                     // Rows come back newest first, so the first one is the call that just ended.
                     if (newestRecord == null) newestRecord = CallRecord(number, callTypeStr, duration, date, idempotencyKey, rawSimId, sim)
-                    if (date > newest) newest = date
                 }
             }
             if (newest > lastQueued) prefs.edit().putLong("LAST_QUEUED_CALL_TS", newest).apply()

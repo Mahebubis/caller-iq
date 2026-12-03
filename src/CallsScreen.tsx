@@ -3,7 +3,7 @@ import { FlatList, NativeModules, Pressable, RefreshControl, ScrollView, Text, V
 import { elevation, makeStyles, radius, space, type, useTheme } from './theme';
 import { Avatar } from './art';
 import { HomeTop } from './HomeDash';
-import { ago, callbackTime, callTime, clock, dueIn, last10, num, plural, prettyPhone } from './format';
+import { ago, callbackTime, callTimeShort, clock, dueIn, last10, num, plural, prettyPhone } from './format';
 import {
   Appear, AttemptBadge, Banner, Button, EmptyState, Icon, IconButton, IconName, IndexBadge, ProgressBar, PulseDot,
   SearchField, Segmented, SectionHeader, Tactile,
@@ -245,22 +245,22 @@ const LiveFeed = memo(({ calls, tasks, onDial, onSeeAll, onSnooze, onDone, onFoc
           const extra = [it.segment, it.tries != null ? `tries ${it.tries}/${MAX_ATTEMPTS}` : '', it.heat ? `heat ${it.heat}` : ''].filter(Boolean).join('  ·  ');
           return (
             <Appear key={it.key} index={i} style={s.feedRow}>
-              <Avatar name={it.name} phone={it.number} size={46} />
-              <Pressable style={{ flex: 1 }} onPress={() => onFocus({ number: it.number, name: it.name, segment: it.segment, attempts: it.tries })} accessibilityRole="button" accessibilityLabel={`Open ${it.name || number}, ${k.label}`}>
+              <Avatar name={it.name} phone={it.number} size={40} />
+              <Pressable style={{ flex: 1, minWidth: 0 }} onPress={() => onFocus({ number: it.number, name: it.name, segment: it.segment, attempts: it.tries })} accessibilityRole="button" accessibilityLabel={`Open ${it.name || number}, ${k.label}`}>
                 <Text style={s.feedName} numberOfLines={1}>{it.name || number}</Text>
                 <View style={s.feedTagRow}>
                   <View style={[s.feedTag, { backgroundColor: tint.bg }]}>
-                    <Icon name={k.icon} size={13} color={tint.fg} />
+                    <Icon name={k.icon} size={12} color={tint.fg} />
                     <Text style={[s.feedTagText, { color: tint.fg }]} numberOfLines={1}>{it.kind === 'scheduled' ? callbackTime(it.at) : k.short}</Text>
                   </View>
                   <Text style={s.feedMeta} numberOfLines={1}>{it.kind === 'scheduled' ? dueIn(it.at) : ago(it.at)}</Text>
                 </View>
-                {!!(extra || it.agent) && <Text style={[s.feedMeta, { marginTop: 4 }, it.tries != null && it.tries >= MAX_ATTEMPTS && { color: t.c.danger }]} numberOfLines={1}>{[it.agent, extra].filter(Boolean).join('  ·  ')}</Text>}
+                {!!(extra || it.agent) && <Text style={[s.feedMeta, { marginTop: 3 }, it.tries != null && it.tries >= MAX_ATTEMPTS && { color: t.c.danger }]} numberOfLines={1}>{[it.agent, extra].filter(Boolean).join(' · ')}</Text>}
               </Pressable>
               {/* WhatsApp and Call: two fixed round actions, so the name and the time keep their width. */}
-              <IconButton icon="chat" label={`Auto-WhatsApp ${it.name || number}`} size={42} tone="outlined" color={t.c.textSoft} disabled={!!it.dnd} onPress={() => wa.openSend({ name: it.name, phone: it.number, segment: it.segment })} />
+              <IconButton icon="chat" label={`Auto-WhatsApp ${it.name || number}`} size={36} tone="outlined" color={t.c.textSoft} disabled={!!it.dnd} onPress={() => wa.openSend({ name: it.name, phone: it.number, segment: it.segment })} />
               <Tactile onPress={() => onDial(it.number)} scaleTo={0.9} unstable_pressDelay={0} accessibilityRole="button" accessibilityLabel={`Call ${it.name || number} now`} style={s.callRound}>
-                <Icon name="call" size={20} color="#FFFFFF" />
+                <Icon name="call" size={18} color="#FFFFFF" />
               </Tactile>
             </Appear>
           );
@@ -484,50 +484,60 @@ const CallRow = memo(({ item, index, sim, onTag, onDial, onSchedule }: {
   const number = prettyPhone(item.number) || 'Private number';
   return (
     <Appear index={index} style={s.callCard}>
+      {/* The number has the first line to itself, so it is never cut short; the time opens the second. */}
       <View style={s.callTop}>
         <View>
-          <Avatar phone={item.number} size={44} />
-          <View style={[s.typeBadge, { backgroundColor: bg }]}><Icon name={ty.icon} size={12} color={fg} /></View>
+          <Avatar phone={item.number} size={40} />
+          <View style={[s.typeBadge, { backgroundColor: bg }]}><Icon name={ty.icon} size={11} color={fg} /></View>
         </View>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <View style={s.callTitleRow}>
             <IndexBadge n={index + 1} />
-            <Text style={s.callNumber} numberOfLines={1} selectable>{number}</Text>
-            <Text style={s.callTime}>{callTime(item.timestamp)}</Text>
+            <Text style={s.callNumber} numberOfLines={1}>{number}</Text>
           </View>
           <Text style={s.callMeta} numberOfLines={1}>
-            <Text style={{ color: fg, fontWeight: '600' }}>{ty.label}</Text>
-            {'  ·  '}{item.duration > 0 ? clock(item.duration) : 'not connected'}{'  ·  '}
+            <Text style={s.callTime}>{callTimeShort(item.timestamp)}</Text>
+            {' · '}<Text style={{ color: fg, fontWeight: '600' }}>{ty.label}</Text>
+            {' · '}{item.duration > 0 ? clock(item.duration) : 'not connected'}{' · '}
             <Text style={item.simSlot ? s.simOk : s.simUnknown}>{sim}</Text>
             {item.simCarrier ? ` (${item.simCarrier})` : ''}
           </Text>
           {!item.simSlot && !!item.simSource && (
             <Text style={s.simHint}>SIM {SIM_SOURCE_TEXT[item.simSource] || item.simSource}</Text>
           )}
+          <View style={s.callFooter}>
+            {item.outcome ? (
+              <Pressable
+                onPress={() => onTag(item)}
+                accessibilityRole="button"
+                accessibilityLabel={`Outcome ${item.outcome}. Change it`}
+                style={({ pressed }) => [s.outcomeChip, pressed && { opacity: 0.75 }]}
+              >
+                <Icon name="sell" size={13} color={t.c.success} />
+                <Text style={s.outcomeText} numberOfLines={1}>{item.outcome}</Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={() => onTag(item)}
+                accessibilityRole="button"
+                accessibilityLabel={`Tag the outcome of the call with ${number}`}
+                style={({ pressed }) => [s.tagChip, pressed && { opacity: 0.75 }]}
+              >
+                <Icon name="sell" size={13} color={t.c.link} />
+                <Text style={s.tagText}>Tag outcome</Text>
+              </Pressable>
+            )}
+            <View style={{ flex: 1 }} />
+            {!!item.number && (
+              <>
+                <IconButton icon="alarm" label={`Schedule a callback for ${number}`} tone="outlined" size={34} onPress={() => onSchedule({ number: item.number })} />
+                <Tactile onPress={() => onDial(item.number)} scaleTo={0.9} unstable_pressDelay={0} accessibilityRole="button" accessibilityLabel={`Call ${number}`} style={s.callSmall}>
+                  <Icon name="call" size={17} color="#FFFFFF" />
+                </Tactile>
+              </>
+            )}
+          </View>
         </View>
-      </View>
-
-      <View style={s.callFooter}>
-        {item.outcome ? (
-          <Pressable
-            onPress={() => onTag(item)}
-            accessibilityRole="button"
-            accessibilityLabel={`Outcome ${item.outcome}. Change it`}
-            style={({ pressed }) => [s.outcomeChip, pressed && { opacity: 0.75 }]}
-          >
-            <Icon name="sell" size={14} color={t.c.success} />
-            <Text style={s.outcomeText} numberOfLines={1}>{item.outcome}</Text>
-          </Pressable>
-        ) : (
-          <Button label="Tag outcome" icon="sell" variant="soft" size="sm" onPress={() => onTag(item)} accessibilityLabel={`Tag the outcome of the call with ${number}`} />
-        )}
-        <View style={{ flex: 1 }} />
-        {!!item.number && (
-          <>
-            <IconButton icon="alarm" label={`Schedule a callback for ${number}`} tone="outlined" size={36} onPress={() => onSchedule({ number: item.number })} />
-            <Button label="Call" icon="call" iconColor={t.c.success} size="sm" variant="secondary" pill onPress={() => onDial(item.number)} accessibilityLabel={`Call ${number}`} />
-          </>
-        )}
       </View>
     </Appear>
   );
@@ -560,19 +570,19 @@ const useStyles = makeStyles((t) => ({
   feedHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: space.lg, marginBottom: space.md },
   feedTitle: { ...type.overline, fontSize: 19, color: t.c.text },
   feedRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: t.c.surface, borderRadius: radius.lg,
-    padding: 12, paddingRight: 12, marginBottom: 10, ...elevation(t),
+    flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: t.c.surface, borderRadius: radius.lg,
+    paddingVertical: 10, paddingHorizontal: 10, marginBottom: 8, ...elevation(t),
   },
   feedName: { fontSize: 15.5, fontWeight: '700', letterSpacing: -0.2, color: t.c.text, fontVariant: ['tabular-nums'] },
-  feedTagRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 5 },
-  feedTag: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3, flexShrink: 0 },
-  feedTagText: { fontSize: 12, fontWeight: '700' },
-  feedMeta: { fontSize: 12.5, fontWeight: '500', color: t.c.muted },
+  feedTagRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  feedTag: { flexDirection: 'row', alignItems: 'center', gap: 3, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 2, flexShrink: 0 },
+  feedTagText: { fontSize: 11.5, fontWeight: '700' },
+  feedMeta: { fontSize: 12, fontWeight: '500', color: t.c.muted, flexShrink: 1 },
   feedEmptyCard: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   feedEmptyIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   feedEmpty: { flex: 1, fontSize: 13.5, color: t.c.muted, lineHeight: 20 },
   feedMore: { paddingVertical: 6, alignItems: 'center' },
-  callRound: { width: 44, height: 44, borderRadius: 22, backgroundColor: t.c.success, alignItems: 'center', justifyContent: 'center' },
+  callRound: { width: 38, height: 38, borderRadius: 19, backgroundColor: t.c.success, alignItems: 'center', justifyContent: 'center' },
 
   // A callback that has fallen due: a rose card that cannot be missed, the due time in words.
   alert: {
@@ -596,24 +606,31 @@ const useStyles = makeStyles((t) => ({
   simSub: { fontSize: 12.5, color: t.c.muted, marginTop: 2 },
 
   callCard: {
-    backgroundColor: t.c.surface, borderRadius: radius.lg, padding: 14, marginBottom: 10, ...elevation(t),
+    backgroundColor: t.c.surface, borderRadius: radius.lg, paddingVertical: 10, paddingHorizontal: 12, marginBottom: 8, ...elevation(t),
   },
   typeBadge: {
-    position: 'absolute', right: -3, bottom: -3, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
+    position: 'absolute', right: -3, bottom: -3, width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center',
     borderWidth: 2, borderColor: t.c.surface,
   },
-  callTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  callTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  callNumber: { flex: 1, fontSize: 15, fontWeight: '600', color: t.c.text, letterSpacing: 0.2, fontVariant: ['tabular-nums'] },
-  callTime: { fontSize: 12, color: t.c.muted, fontVariant: ['tabular-nums'] },
-  callMeta: { fontSize: 13, color: t.c.muted, marginTop: 4, fontVariant: ['tabular-nums'] },
+  callTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  callTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  // flexShrink on the number and none on the time: the time is short and fixed, the number gives way last.
+  callNumber: { flex: 1, minWidth: 0, fontSize: 15.5, fontWeight: '700', color: t.c.text, letterSpacing: -0.1, fontVariant: ['tabular-nums'] },
+  callTime: { color: t.c.textSoft, fontWeight: '600' },
+  callMeta: { fontSize: 12.5, color: t.c.muted, marginTop: 2, fontVariant: ['tabular-nums'] },
   simOk: { color: t.c.textSoft, fontWeight: '500' },
   simUnknown: { color: t.c.warning, fontWeight: '600' },
   simHint: { fontSize: 12, color: t.c.muted, marginTop: 2 },
-  callFooter: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: t.c.divider },
+  callFooter: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
   outcomeChip: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, minHeight: 36,
-    backgroundColor: t.c.successSoft, borderRadius: radius.pill, paddingHorizontal: 12,
+    flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1, height: 30,
+    backgroundColor: t.c.successSoft, borderRadius: radius.pill, paddingHorizontal: 10,
   },
-  outcomeText: { color: t.c.success, fontSize: 12.5, fontWeight: '600', flexShrink: 1 },
+  outcomeText: { color: t.c.success, fontSize: 12.5, fontWeight: '700', flexShrink: 1 },
+  tagChip: {
+    flexDirection: 'row', alignItems: 'center', gap: 5, height: 30,
+    backgroundColor: t.c.primarySoft, borderRadius: radius.pill, paddingHorizontal: 10,
+  },
+  tagText: { color: t.c.link, fontSize: 12.5, fontWeight: '700' },
+  callSmall: { width: 34, height: 34, borderRadius: 17, backgroundColor: t.c.success, alignItems: 'center', justifyContent: 'center' },
 }));

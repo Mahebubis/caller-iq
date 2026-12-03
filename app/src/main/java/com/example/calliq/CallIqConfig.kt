@@ -102,4 +102,23 @@ object CallIqConfig {
     fun popupEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_POPUP_ENABLED, true)
     fun popupForMissed(context: Context): Boolean = prefs(context).getBoolean(KEY_POPUP_MISSED, true)
     fun popupTimeoutSec(context: Context): Int = prefs(context).getInt(KEY_POPUP_TIMEOUT, 45).coerceIn(10, 300)
+
+    /*
+     * Which SIM's calls this app tracks: 0 = every SIM (the default), 1 or 2 = only that slot.
+     * For a phone with a personal and an office SIM: calls on the other SIM are never uploaded,
+     * never recorded to the server, never shown live on the dashboard and get no popup.
+     *
+     * With a SIM chosen, a call whose SIM could not be identified is left out too — on a dual-SIM
+     * phone it could just as well be a personal call, and those must not leave the phone.
+     */
+    const val KEY_TRACK_SIM_SLOT = "TRACK_SIM_SLOT"
+    fun trackSimSlot(context: Context): Int = prefs(context).getInt(KEY_TRACK_SIM_SLOT, 0).let { if (it in 1..2) it else 0 }
+
+    /** True when calls on this SIM should be tracked. */
+    fun tracksSim(context: Context, sim: SimResolver.Sim?): Boolean {
+        val only = trackSimSlot(context)
+        if (only == 0) return true
+        // Unknown SIM (slot null) is left out: it could be the personal SIM.
+        return sim?.slot == only
+    }
 }

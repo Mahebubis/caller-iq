@@ -47,6 +47,9 @@ interface Props {
   onPreviewPopup: () => void;
 
   simDiag: SimDiagnostics;
+  /** 0 = track calls on every SIM; 1 / 2 = only that SIM's calls (e.g. the office SIM). */
+  trackSimSlot: number;
+  onTrackSimSlot: (slot: number) => void;
   simNicknames: SimNicknameMap;
   ussd: UssdSettings | null;
   checkingSlot: number | null;
@@ -225,6 +228,47 @@ export default function SettingsSheet(p: Props) {
             ))
           )}
           {!!p.simDiag.liveSlot && <Text style={s.desc}>Last call was placed on SIM {p.simDiag.liveSlot}.</Text>}
+
+          {/* How this phone's calls were matched to a SIM — read and shown on the phone only. */}
+          {!!p.simDiag.tally?.by && Object.keys(p.simDiag.tally.by).length > 0 && (
+            <Text style={s.desc}>
+              Last {p.simDiag.tally.rows} calls in the phone’s log:{' '}
+              {Object.entries(p.simDiag.tally.by)
+                .map(([k, n]) => {
+                  const [slot, src] = k.split('|');
+                  return `${slot === '0' ? 'Unknown SIM' : `SIM ${slot}`} (${src}) ${n}`;
+                })
+                .join(' · ')}
+            </Text>
+          )}
+          {(p.simDiag.accounts || []).map((a) => {
+            const sub = (p.simDiag.sims || []).find((x) => x.subscriptionId === a.subId);
+            return (
+              <Text key={a.id} style={s.desc}>
+                Account {a.id}{a.label ? ` “${a.label}”` : ''} → {sub ? `SIM ${sub.slot}` : `sub ${a.subId}`}
+                {a.learned ? ` · learned SIM ${a.learned}` : ''}
+              </Text>
+            );
+          })}
+          {!!p.simDiag.unresolved?.account && (
+            <Text style={s.desc}>Unmatched account {p.simDiag.unresolved.account} {p.simDiag.unresolved.oem ? `(maker ids ${p.simDiag.unresolved.oem})` : ''}</Text>
+          )}
+
+          <Text style={s.label}>Track calls from</Text>
+          <Segmented
+            options={[
+              { key: '0', label: 'All SIMs' },
+              { key: '1', label: p.simNicknames['SIM 1'] || 'SIM 1 only' },
+              { key: '2', label: p.simNicknames['SIM 2'] || 'SIM 2 only' },
+            ] as const}
+            value={String(p.trackSimSlot) as '0' | '1' | '2'}
+            onChange={(k) => p.onTrackSimSlot(Number(k))}
+          />
+          <Text style={s.desc}>
+            {p.trackSimSlot
+              ? `Only SIM ${p.trackSimSlot} calls are uploaded, recorded, shown live and asked about. Calls on the other SIM, and calls whose SIM can't be identified, stay on this phone.`
+              : 'Calls on every SIM in this phone are uploaded. Pick one SIM to keep, say, a personal SIM off the dashboard.'}
+          </Text>
           <Text style={s.desc}>
             {Object.keys(p.simDiag.learned || {}).length} phone account{Object.keys(p.simDiag.learned || {}).length === 1 ? '' : 's'} learned from this
             phone’s call log. The Calls tab shows how each call was matched.

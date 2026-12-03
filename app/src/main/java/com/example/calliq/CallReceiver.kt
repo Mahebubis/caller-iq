@@ -142,6 +142,10 @@ class CallReceiver(private val viaService: Boolean = false) : BroadcastReceiver(
 
         /** Ask for the outcome, unless this call was already asked about or popups are off. */
         fun maybePrompt(app: Context, record: CallLogHelper.CallRecord) {
+            if (!CallIqConfig.tracksSim(app, record.sim)) {
+                CallIqConfig.notePopup(app, "skipped: the call was on a SIM this phone does not track")
+                return
+            }
             if (!CallIqConfig.popupEnabled(app)) {
                 CallIqConfig.notePopup(app, "skipped: the popup is switched off in the app")
                 return

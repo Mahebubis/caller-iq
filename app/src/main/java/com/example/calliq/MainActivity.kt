@@ -1,8 +1,12 @@
 package com.example.calliq
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -21,6 +25,20 @@ class MainActivity : ReactActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         fitBetweenSystemBars()
+        askSmsOnce()
+    }
+
+    /*
+     * "Send SMS" in the support panel texts from this phone. Phones set up before that existed
+     * never saw the request, so ask once here (once per install: no nagging if it is refused;
+     * the panel then says the permission is off).
+     */
+    private fun askSmsOnce() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences("calliq_ask", MODE_PRIVATE)
+        if (prefs.getBoolean("asked_sms", false)) return
+        prefs.edit().putBoolean("asked_sms", true).apply()
+        ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.SEND_SMS), 4720)
     }
 
     /*

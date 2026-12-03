@@ -92,6 +92,7 @@ class CallBridgeModule(reactContext: ReactApplicationContext) :
                 putBoolean("popupForMissed", CallIqConfig.popupForMissed(reactApplicationContext))
                 putInt("popupTimeoutSec", CallIqConfig.popupTimeoutSec(reactApplicationContext))
                 putInt("simCount", SimResolver.activeSubscriptions(reactApplicationContext).size)
+                putInt("trackSimSlot", CallIqConfig.trackSimSlot(reactApplicationContext))
             }
             promise.resolve(result)
         } catch (e: Throwable) {
@@ -140,6 +141,19 @@ class CallBridgeModule(reactContext: ReactApplicationContext) :
                 .putBoolean(CallIqConfig.KEY_POPUP_ENABLED, enabled)
                 .putBoolean(CallIqConfig.KEY_POPUP_MISSED, forMissed)
                 .putInt(CallIqConfig.KEY_POPUP_TIMEOUT, timeoutSec)
+                .apply()
+            promise.resolve(true)
+        } catch (e: Throwable) {
+            promise.resolve(false)
+        }
+    }
+
+    /** Which SIM's calls to track: 0 = all SIMs, 1 or 2 = only that slot. See CallIqConfig.trackSimSlot. */
+    @ReactMethod
+    fun setTrackSimSlot(slot: Int, promise: Promise) {
+        try {
+            CallIqConfig.prefs(reactApplicationContext).edit()
+                .putInt(CallIqConfig.KEY_TRACK_SIM_SLOT, if (slot in 1..2) slot else 0)
                 .apply()
             promise.resolve(true)
         } catch (e: Throwable) {
@@ -713,8 +727,11 @@ class CallBridgeModule(reactContext: ReactApplicationContext) :
                 val simIdOemAltIdx = it.getColumnIndex("sim_id")
 
                 var count = 0
-                while (it.moveToNext() && count < queryLimit) {
-                    count++
+                var scanned = 0
+                // How every row read was matched to a SIM, kept on the phone for Settings → SIM detection.
+                val tally = sortedMapOf<String, Int>()
+                // With a SIM chosen, rows on the other SIM are skipped, so cap how far back the read goes.
+                while (it.moveToNext() && count < queryLimit && scanned++ < 1500) {
                     val number = if (numberIdx != -1) it.getString(numberIdx) ?: "UNKNOWN" else "UNKNOWN"
                     val rawType = if (typeIdx != -1) it.getInt(typeIdx) else -1
                     val duration = if (durationIdx != -1) it.getLong(durationIdx) else 0L
@@ -732,6 +749,11 @@ class CallBridgeModule(reactContext: ReactApplicationContext) :
 
                     val sim = SimResolver.resolve(reactApplicationContext, rawSimId, component, date,
                         oemIds = listOf(subId, subIdAlt, simIdOem, simIdOemAlt))
+                    val tallyKey = "${sim.slot ?: 0}|${sim.source}"
+                    tally[tallyKey] = (tally[tallyKey] ?: 0) + 1
+                    // Calls on the SIM this phone does not track (e.g. personal) are not listed either.
+                    if (!CallIqConfig.tracksSim(reactApplicationContext, sim)) continue
+                    count++
 
                     val callTypeStr = when (rawType) {
                         CallLog.Calls.INCOMING_TYPE -> "INCOMING"
@@ -759,6 +781,7 @@ class CallBridgeModule(reactContext: ReactApplicationContext) :
                     }
                     array.pushMap(item)
                 }
+                if (limit > 1) SimResolver.saveTally(reactApplicationContext, tally, scanned)
             }
 
             promise.resolve(array)

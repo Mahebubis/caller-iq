@@ -159,6 +159,8 @@ const Main = ({ appearance }: { appearance: Appearance }) => {
   const [popupEnabled, setPopupEnabled] = useState<boolean>(true);
   const [popupForMissed, setPopupForMissed] = useState<boolean>(true);
   const [popupTimeout, setPopupTimeout] = useState<number>(45);
+  // Which SIM's calls are tracked: 0 = all, 1 / 2 = only that SIM (e.g. the office SIM).
+  const [trackSimSlot, setTrackSimSlotState] = useState<number>(0);
   const [simDiag, setSimDiag] = useState<SimDiagnostics>({});
   const [ussd, setUssd] = useState<UssdSettings | null>(null);
   const [recording, setRecording] = useState<RecordingSettings | null>(null);
@@ -262,6 +264,7 @@ const Main = ({ appearance }: { appearance: Appearance }) => {
         if (typeof statusRes.popupEnabled === 'boolean') setPopupEnabled(statusRes.popupEnabled);
         if (typeof statusRes.popupForMissed === 'boolean') setPopupForMissed(statusRes.popupForMissed);
         if (typeof statusRes.popupTimeoutSec === 'number') setPopupTimeout(statusRes.popupTimeoutSec);
+        if (typeof statusRes.trackSimSlot === 'number') setTrackSimSlotState(statusRes.trackSimSlot);
       }
       if (setupRes) setSetup((prev) => (same(prev, setupRes) ? prev : setupRes));
       if (readinessRes) setReadiness((prev) => (same(prev, readinessRes) ? prev : readinessRes));
@@ -425,6 +428,26 @@ const Main = ({ appearance }: { appearance: Appearance }) => {
     } catch (err: any) {
       addLog(`Popup settings error: ${err.message || err}`);
       toast('Could not save the popup setting', 'error');
+    }
+  };
+
+  const saveTrackSimSlot = async (slot: number) => {
+    if (!CallBridge?.setTrackSimSlot) {
+      toast('Update the app to choose a SIM', 'error');
+      return;
+    }
+    const prev = trackSimSlot;
+    setTrackSimSlotState(slot);
+    try {
+      await CallBridge.setTrackSimSlot(slot);
+      addLog(slot ? `Tracking only SIM ${slot} calls.` : 'Tracking calls on every SIM.');
+      // Re-read the call list straight away so it shows only the chosen SIM's calls.
+      newestCall.current = { key: '', fullAt: 0 };
+      fetchSystemData(true);
+    } catch (err: any) {
+      setTrackSimSlotState(prev);
+      addLog(`SIM setting error: ${err.message || err}`);
+      toast('Could not save the SIM setting', 'error');
     }
   };
 
@@ -1010,6 +1033,41 @@ const Main = ({ appearance }: { appearance: Appearance }) => {
     dialerWasOn.current = on;
   }, [dialerInfo]);
 
+  /* The panel (Unified support → Calls → Dialer) can run this phone's power dialer: tell it what the
+     dialer is doing, and act on its orders. "end" and "shift" have already hung up natively. */
+  const remoteDialer = useRef<DialerInfo | null>(null);
+  useEffect(() => {
+    remoteDialer.current = dialerInfo;
+    const d = dialerInfo;
+    native.setDialerState(JSON.stringify(d ? {
+      on: true, list_id: d.listId || 0, list_name: d.current?.segment || '', pos: d.pos, total: d.total, phase: d.phase,
+      person: { name: d.current?.name || '', number: d.current?.number || '' }, next: { name: d.next?.name || '' },
+    } : { on: false }));
+  }, [dialerInfo]);
+  useEffect(() => {
+    const run = async () => {
+      const cmds = await native.takeRemote().catch(() => [] as { cmd: string; list_id: number | null }[]);
+      for (const c of cmds) {
+        const h = importsRef.current;
+        if (c.cmd === 'start' && c.list_id) {
+          const id = c.list_id;
+          powerDialList(id);
+          // The list may be new on this phone: fetch the lists and try once more.
+          setTimeout(() => { if (!remoteDialer.current) { importsRef.current?.refresh(); setTimeout(() => { if (!remoteDialer.current) powerDialList(id); }, 3000); } }, 2500);
+          toast('The panel started the power dialer');
+        } else if (!h) continue;
+        else if (c.cmd === 'skip') h.dialerSkip();
+        else if (c.cmd === 'shift') { setActiveCall(null); h.dialerNext(); }
+        else if (c.cmd === 'pause') h.dialerPause();
+        else if (c.cmd === 'resume') h.dialerResume();
+        else if (c.cmd === 'stop') { setActiveCall(null); h.dialerStop(); setCallScreen(false); }
+      }
+    };
+    const sub = native.events?.addListener('CallIQRemote', run);
+    run();
+    return () => sub?.remove();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Hardware keyboard: Ctrl+K search, Ctrl+Z undo, Space dial, W WhatsApp, N next, 1-5 outcome.
   useEffect(() => {
     const sub = native.events?.addListener('CallIQKey', (ev: { key: string; ctrl: boolean }) => {
@@ -1140,7 +1198,7 @@ const Main = ({ appearance }: { appearance: Appearance }) => {
           onSms={openSms}
           onFocus={openFocus}
           onTile={onTile}
-          hero={<HomeHero name={calledBy} calls={callLogs} waiting={callbackCount} onTile={onTile} />}
+          hero={<HomeHero name={calledBy} calls={callLogs} waiting={callbackCount} tasks={callbackItems} onTile={onTile} onDial={handleDial} />}
           simNicknames={simNicknames}
           onEditSims={editSims}
           onTag={tagCall}
@@ -1341,6 +1399,8 @@ const Main = ({ appearance }: { appearance: Appearance }) => {
         onEnableOverlay={handleEnableOverlay}
         onPreviewPopup={handleTestPopup}
         simDiag={simDiag}
+        trackSimSlot={trackSimSlot}
+        onTrackSimSlot={saveTrackSimSlot}
         simNicknames={simNicknames}
         ussd={ussd}
         checkingSlot={checkingSlot}

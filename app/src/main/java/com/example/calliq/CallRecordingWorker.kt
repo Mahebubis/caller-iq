@@ -237,22 +237,33 @@ class CallRecordingWorker(appContext: Context, params: WorkerParameters) : Corou
             try {
                 ctx.contentResolver.query(
                     CallLog.Calls.CONTENT_URI,
-                    arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DURATION, CallLog.Calls.DATE),
+                    null,   // every column: the SIM columns differ by phone maker
                     "${CallLog.Calls.DATE} > ? AND ${CallLog.Calls.DURATION} > 0",
                     arrayOf((System.currentTimeMillis() - MAX_AGE_MS).toString()),
                     "${CallLog.Calls.DATE} DESC"
                 )?.use { c ->
+                    val col = { name: String -> c.getColumnIndex(name) }
+                    val str = { name: String -> col(name).let { i -> if (i != -1) c.getString(i) else null } }
+                    val filterSim = CallIqConfig.trackSimSlot(ctx) != 0
                     var n = 0
                     while (c.moveToNext() && n++ < 300) {
-                        val number = c.getString(0) ?: "UNKNOWN"
-                        val type = when (c.getInt(1)) {
+                        val number = str(CallLog.Calls.NUMBER) ?: "UNKNOWN"
+                        val type = when (col(CallLog.Calls.TYPE).let { i -> if (i != -1) c.getInt(i) else -1 }) {
                             CallLog.Calls.INCOMING_TYPE -> "INCOMING"
                             CallLog.Calls.OUTGOING_TYPE -> "OUTGOING"
                             else -> continue
                         }
-                        val date = c.getLong(3)
+                        val date = col(CallLog.Calls.DATE).let { i -> if (i != -1) c.getLong(i) else 0L }
+                        val duration = col(CallLog.Calls.DURATION).let { i -> if (i != -1) c.getLong(i) else 0L }
+                        if (filterSim) {
+                            // Only the tracked SIM's recordings leave the phone (never the personal SIM's).
+                            val oemIds = listOf("subscription_id", "sub_id", "simid", "sim_id").map { k -> str(k) }
+                            val raw = (listOf(str(CallLog.Calls.PHONE_ACCOUNT_ID)) + oemIds).firstOrNull { v -> !v.isNullOrBlank() } ?: ""
+                            val sim = SimResolver.resolve(ctx, raw, str(CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME), date, oemIds = oemIds)
+                            if (!CallIqConfig.tracksSim(ctx, sim)) continue
+                        }
                         // Same key as CallLogHelper, so the panel ties the file to the synced call.
-                        schedule(ctx, "${number}_${date}", number, type, c.getLong(2), date)
+                        schedule(ctx, "${number}_${date}", number, type, duration, date)
                     }
                 }
             } catch (e: Throwable) {

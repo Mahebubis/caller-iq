@@ -66,14 +66,22 @@ export const callTime = (ms: number): string => {
   return `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, ${time}`;
 };
 
+/** callTime, short enough to sit in a list row: "10:42 am" today, "Yest 6:05 pm", "12 Oct, 9:00 am". */
+export const callTimeShort = (ms: number): string =>
+  callTime(ms).replace(/^Today, /, '').replace(/^Yesterday, /, 'Yest ');
+
 export const last10 = (n: string | null | undefined) => (n || '').replace(/\D/g, '').slice(-10);
 
-/** A 10-digit Indian number as "+91 98765 43210"; anything else as given. */
+/**
+ * A 10-digit Indian number as "+91 98765 43210"; anything else as given. The gaps are
+ * non-breaking, so a number squeezed by what sits beside it is cut short with "…" rather than
+ * wrapped onto a second line that then gets clipped off (which read as "+91 88300").
+ */
 export const prettyPhone = (n: string | null | undefined): string => {
   const s = (n || '').trim();
   const d = s.replace(/\D/g, '');
   const ten = d.length === 10 ? d : d.length === 12 && d.startsWith('91') ? d.slice(2) : '';
-  return ten ? `+91 ${ten.slice(0, 5)} ${ten.slice(5)}` : s;
+  return ten ? `+91 ${ten.slice(0, 5)} ${ten.slice(5)}` : s;
 };
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;

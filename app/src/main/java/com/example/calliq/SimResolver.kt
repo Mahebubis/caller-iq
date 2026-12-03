@@ -316,7 +316,7 @@ object SimResolver {
     }
 
     /** Telephony's own account → subscription match; null where the phone will not say. */
-    private fun subIdViaTelephony(context: Context, handle: PhoneAccountHandle): Int? {
+    internal fun subIdViaTelephony(context: Context, handle: PhoneAccountHandle): Int? {
         return try {
             val tm = context.getSystemService(TelephonyManager::class.java) ?: return null
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -374,6 +374,22 @@ object SimResolver {
         return Sim(slot, carrier, label, source, subId, msisdn)
     }
 
+    private const val KEY_TALLY = "SIM_CALL_TALLY"
+
+    /** How the calls the app last read were matched: { "slot|source": count }. Stays on the phone. */
+    fun saveTally(context: Context, tally: Map<String, Int>, scanned: Int) {
+        try {
+            val o = JSONObject()
+            tally.forEach { (k, v) -> o.put(k, v) }
+            context.getSharedPreferences(CallIqConfig.PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_TALLY, JSONObject().put("rows", scanned).put("by", o).put("at", System.currentTimeMillis()).toString())
+                .apply()
+        } catch (e: Throwable) { }
+    }
+
+    /** A phone-account id with most of it hidden: enough to tell two apart, not to identify a SIM card. */
+    private fun mask(id: String) = if (id.length <= 4) id else "…" + id.takeLast(4)
+
     /** What the in-app diagnostics screen shows: every SIM the phone reports, as we see it. */
     @SuppressLint("MissingPermission")
     fun diagnostics(context: Context): JSONObject {
@@ -393,6 +409,26 @@ object SimResolver {
         out.put("learned", learned(context))
         out.put("liveSlot", prefs.getInt(KEY_LIVE_SLOT, 0))
         out.put("liveAt", prefs.getLong(KEY_LIVE_AT, 0L))
+
+        // How each phone account telecom knows maps to a SIM, by each method — to see a wrong match.
+        val accounts = org.json.JSONArray()
+        try {
+            val tm = context.getSystemService(TelephonyManager::class.java)
+            val telecom = context.getSystemService(TelecomManager::class.java)
+            telecom?.callCapablePhoneAccounts?.forEach { h ->
+                val subId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                    try { tm?.getSubscriptionId(h) ?: -1 } catch (e: Throwable) { -1 } else -1
+                val label = try { telecom.getPhoneAccount(h)?.label?.toString() ?: "" } catch (e: Throwable) { "" }
+                accounts.put(JSONObject().put("id", mask(h.id)).put("label", label).put("subId", subId)
+                    .put("learned", learned(context).optInt(h.id, 0)))
+            }
+        } catch (e: Throwable) { }
+        out.put("accounts", accounts)
+        val learnedMasked = JSONObject()
+        learned(context).let { m -> m.keys().forEach { k -> learnedMasked.put(mask(k), m.optInt(k)) } }
+        out.put("learned", learnedMasked)
+        try { out.put("tally", JSONObject(prefs.getString(KEY_TALLY, "{}") ?: "{}")) } catch (e: Throwable) { }
+        try { out.put("unresolved", JSONObject(prefs.getString(KEY_LAST_UNRESOLVED, "{}") ?: "{}").apply { if (has("account")) put("account", mask(optString("account"))) }) } catch (e: Throwable) { }
         return out
     }
 }

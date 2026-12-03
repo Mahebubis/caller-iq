@@ -43,6 +43,24 @@ object CallPresence {
     private const val KEY_DIRECTION = "LIVE_DIRECTION"
     private const val KEY_NUMBER = "LIVE_NUMBER"
     private const val KEY_ANSWERED_AT = "LIVE_ANSWERED_AT"
+    private const val KEY_TRACKED = "LIVE_TRACKED"
+
+    /**
+     * Whether the call now up is on a SIM this phone tracks (see CallIqConfig.trackSimSlot), so
+     * the dashboard only ever sees office calls. Decided once per call and remembered: the SIM is
+     * known from the live capture made as the call starts, and a long call can outlast that
+     * capture's time window — re-deciding later could report "ringing" and then never "ended".
+     * A "no" is re-checked on each event in case the capture arrived late; a "yes" sticks.
+     */
+    fun tracked(context: Context): Boolean {
+        if (CallIqConfig.trackSimSlot(context) == 0) return true
+        val prefs = CallIqConfig.prefs(context)
+        if (prefs.getBoolean(KEY_TRACKED, false)) return true
+        val started = prefs.getLong(KEY_STARTED_AT, 0L).let { if (it > 0) it else System.currentTimeMillis() }
+        val yes = CallIqConfig.tracksSim(context, SimResolver.resolve(context, "", null, started))
+        if (yes) prefs.edit().putBoolean(KEY_TRACKED, true).apply()
+        return yes
+    }
 
     /** The presence endpoint sits next to the call-log one. */
     fun endpoint(context: Context): String =
@@ -141,6 +159,7 @@ object CallPresence {
         send(context, STATE_ENDED)
         CallIqConfig.prefs(context).edit()
             .remove(KEY_STARTED_AT).remove(KEY_DIRECTION).remove(KEY_NUMBER).remove(KEY_ANSWERED_AT)
+            .remove(KEY_TRACKED)
             .apply()
     }
 
@@ -152,6 +171,7 @@ object CallPresence {
      */
     fun finalise(context: Context, record: CallLogHelper.CallRecord) {
         val app = context.applicationContext
+        if (!CallIqConfig.tracksSim(app, record.sim)) return
         val direction = when {
             record.callType.startsWith("OUTGOING") -> DIR_OUTGOING
             record.callType.startsWith("INCOMING") || record.callType.startsWith("MISSED") ||
@@ -290,6 +310,7 @@ object CallPresence {
 
     private fun send(context: Context, state: String) {
         val app = context.applicationContext
+        if (!tracked(app)) return   // a call on the untracked SIM (e.g. personal) is not shown live
         val body = payload(app, state).toString()
         sender.execute {
             val ok = post(endpoint(app), body)
@@ -326,6 +347,7 @@ object CallPresence {
             return
         }
         val state = if (callState == TelephonyManager.CALL_STATE_RINGING && !inCall(app)) STATE_RINGING else STATE_CONNECTED
+        if (!tracked(app)) return
         val body = payload(app, state).toString()
         sender.execute { post(endpoint(app), body) }
     }

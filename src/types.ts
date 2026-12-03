@@ -92,6 +92,11 @@ export interface SimDiagnostics {
   learned?: { [accountId: string]: number };
   liveSlot?: number;
   liveAt?: number;
+  /** Phone accounts telecom knows (ids masked) and the SIM each maps to. */
+  accounts?: Array<{ id: string; label: string; subId: number; learned: number }>;
+  /** How the calls last read were matched: { "slot|source": count }; slot 0 = unknown. */
+  tally?: { rows?: number; by?: { [slotSource: string]: number }; at?: number };
+  unresolved?: { account?: string; component?: string; oem?: string; sims?: number };
 }
 
 export interface SimNicknameMap {

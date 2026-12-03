@@ -28,6 +28,8 @@
     <!-- Runs the carrier's own balance code (*121# and the like) in the background, per SIM, to
          read a plan's validity. Android exposes no other way to learn it. -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- The panel's "Send SMS": texts a student from this phone's SIM (Unified support). -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
     <!-- Callback reminders ring at the minute they were set for. Without it they still arrive,
          just within Android's inexact window. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />

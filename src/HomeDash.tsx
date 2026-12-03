@@ -1,15 +1,17 @@
 import React, { memo, useMemo, useState } from 'react';
 import { LayoutChangeEvent, Text, View } from 'react-native';
 import { elevation, glow, makeStyles, radius, space, Tint, type, useTheme } from './theme';
-import { num, talk } from './format';
+import { ago, dueIn, num, prettyPhone, talk } from './format';
+import { Avatar, Donut } from './art';
 import { Icon, IconName, Tactile } from './ui';
 import { usePoints } from './engage';
 import { CallLogItem } from './types';
+import type { Owed } from './CallbacksScreen';
 
 /*
  * Home: who do I call next, and how is my day going? Bold and warm, like a 2026 consumer app.
- *   HomeHero — the greeting, the hero card (callbacks waiting, in huge type, with Start calling)
- *              and the row of coloured shortcut tiles.
+ *   HomeHero — the greeting and the hero card (callbacks waiting, in big type, with Call them
+ *              back). The tabs below the screen are the shortcuts; no second row of them here.
  *   HomeTop  — today's four figures as pastel cards, the day strip (every call of today on the
  *              hours of the day) and the dark rewards card (people called against the goal,
  *              points, streak, rank).
@@ -27,12 +29,23 @@ const isMissed = (tp: string) => /MISSED|REJECTED/i.test(tp || '');
 const DAY = 24 * 3600 * 1000;
 const startOfToday = () => new Date().setHours(0, 0, 0, 0);
 
-export const HomeHero = memo(({ name, calls, waiting, onTile }: {
+/**
+ * The one person to call next: the soonest callback time that was set (overdue first), otherwise
+ * whoever has been waiting longest.
+ */
+const nextUp = (tasks: Owed[]): Owed | undefined => {
+  const timed = tasks.filter((o) => o.dueAt).sort((a, b) => (a.dueAt || 0) - (b.dueAt || 0));
+  return timed[0] || [...tasks].sort((a, b) => a.since - b.since)[0];
+};
+
+export const HomeHero = memo(({ name, calls, waiting, tasks, onTile, onDial }: {
   name: string;
   calls: CallLogItem[];
   /** Callbacks owed (called once is done; calling lists are not in it). */
   waiting: number;
+  tasks: Owed[];
   onTile: (k: TileKey) => void;
+  onDial: (number: string) => void;
 }) => {
   const t = useTheme();
   const s = useStyles();
@@ -41,19 +54,57 @@ export const HomeHero = memo(({ name, calls, waiting, onTile }: {
   const today = calls.filter((c) => c && c.timestamp >= start);
   const missed = today.filter((c) => isMissed(c.callType)).length;
   const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  const tiles: { k: TileKey; icon: IconName; label: string; tint: Tint }[] = [
-    { k: 'start', icon: 'dialpad', label: 'Dial', tint: t.tints.peach },
-    { k: 'lists', icon: 'format_list_bulleted', label: 'Lists', tint: t.tints.sky },
-    { k: 'callbacks', icon: 'phone_callback', label: 'Callbacks', tint: t.tints.rose },
-    { k: 'reports', icon: 'insights', label: 'Reports', tint: t.tints.mint },
-  ];
+  const pts = usePoints();
+  const goal = pts.stats?.goal || 100;
+  const done = Math.min(pts.cleared, goal);
+  const next = nextUp(tasks);
+  const nextWhen = !next ? '' : next.dueAt ? dueIn(next.dueAt)
+    : next.reason === 'missed' ? `missed you ${ago(next.lastAt)}`
+    : next.reason === 'no_answer' ? `no answer ${ago(next.lastAt)}` : `waiting ${ago(next.since).replace(/ ago$/, '')}`;
   return (
     <View>
       <View style={s.greet}>
-        <Text style={s.hello}>{greeting()},</Text>
-        <Text style={s.name} accessibilityRole="header" numberOfLines={1}>{first || 'there'}</Text>
-        <Text style={s.date}>{date}</Text>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={s.hello}>{greeting()},</Text>
+          <Text style={s.name} accessibilityRole="header" numberOfLines={1}>{first || 'there'}</Text>
+          <Text style={s.date}>{date}</Text>
+        </View>
+        {/* Today's goal at a glance: people called against the daily goal. */}
+        <Tactile onPress={() => onTile('reports')} scaleTo={0.94} accessibilityRole="button" accessibilityLabel={`${done} of ${goal} people called today. Open reports`}>
+          <Donut
+            values={[done, goal - done]}
+            colors={[done >= goal ? t.c.emerald : t.c.primary, 'transparent']}
+            size={84}
+            thickness={9}
+          >
+            <Text style={s.ringNum}>{num(done)}</Text>
+            <Text style={s.ringOf}>of {num(goal)}</Text>
+          </Donut>
+        </Tactile>
       </View>
+
+      {/* Next up: the one call to make now, so the day starts without a search. */}
+      {next && (
+        <Tactile
+          onPress={() => onTile('callbacks')}
+          scaleTo={0.98}
+          accessibilityRole="button"
+          accessibilityLabel={`Next up: ${next.name || prettyPhone(next.number)}, ${nextWhen}. Open callbacks`}
+          style={s.next}
+        >
+          <Avatar name={next.name} phone={next.number} size={40} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={s.nextKicker}>Next up</Text>
+            <Text style={s.nextName} numberOfLines={1}>{next.name || prettyPhone(next.number)}</Text>
+            <Text style={[s.nextWhen, !!next.dueAt && next.dueAt < Date.now() && { color: t.c.danger }]} numberOfLines={1}>
+              {nextWhen}{next.segment ? ` · ${next.segment}` : ''}
+            </Text>
+          </View>
+          <Tactile onPress={() => onDial(next.number)} scaleTo={0.9} unstable_pressDelay={0} accessibilityRole="button" accessibilityLabel={`Call ${next.name || prettyPhone(next.number)} now`} style={s.nextCall}>
+            <Icon name="call" size={18} color="#FFFFFF" />
+          </Tactile>
+        </Tactile>
+      )}
 
       {/* The hero: what is waiting on you, big, with the one thing to do about it. */}
       <View style={s.hero}>
@@ -78,15 +129,6 @@ export const HomeHero = memo(({ name, calls, waiting, onTile }: {
           <Text style={s.heroBtnText}>{waiting ? 'Call them back' : 'Start calling'}</Text>
           <View style={s.heroBtnArrow}><Icon name="arrow_forward" size={16} color={t.c.onPrimary} /></View>
         </Tactile>
-      </View>
-
-      <View style={s.tiles}>
-        {tiles.map((x) => (
-          <Tactile key={x.k} onPress={() => onTile(x.k)} scaleTo={0.92} accessibilityRole="button" accessibilityLabel={x.label} style={s.tile}>
-            <View style={[s.tileIcon, { backgroundColor: x.tint.bg }]}><Icon name={x.icon} size={26} color={x.tint.fg} /></View>
-            <Text style={s.tileText} numberOfLines={1}>{x.label}</Text>
-          </Tactile>
-        ))}
       </View>
     </View>
   );
@@ -248,31 +290,37 @@ const DayStrip = ({ calls }: { calls: CallLogItem[] }) => {
 const REWARD_INK = '#2A1C16';
 
 const useStyles = makeStyles((t) => ({
-  greet: { marginTop: space.xs, marginBottom: space.lg },
-  hello: { fontSize: 15, fontWeight: '600', color: t.c.muted },
-  name: { ...type.display, fontSize: 32, color: t.c.text, marginTop: 1 },
-  date: { fontSize: 13.5, fontWeight: '500', color: t.c.muted, marginTop: 4 },
+  greet: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: space.xs, marginBottom: space.md },
+  ringNum: { fontSize: 22, fontWeight: '800', letterSpacing: -0.8, color: t.c.text, fontVariant: ['tabular-nums'] },
+  ringOf: { fontSize: 11, fontWeight: '600', color: t.c.muted, marginTop: -2, fontVariant: ['tabular-nums'] },
+  hello: { fontSize: 14, fontWeight: '600', color: t.c.muted },
+  name: { ...type.display, fontSize: 28, color: t.c.text, marginTop: 1 },
+  date: { fontSize: 13, fontWeight: '500', color: t.c.muted, marginTop: 2 },
+
+  next: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: t.c.surface, borderRadius: radius.lg,
+    paddingVertical: 10, paddingHorizontal: 12, marginBottom: space.md, ...elevation(t),
+  },
+  nextKicker: { fontSize: 11, fontWeight: '800', letterSpacing: 0.6, textTransform: 'uppercase', color: t.c.muted },
+  nextName: { fontSize: 15.5, fontWeight: '700', letterSpacing: -0.2, color: t.c.text, fontVariant: ['tabular-nums'], marginTop: 1 },
+  nextWhen: { fontSize: 12.5, fontWeight: '500', color: t.c.textSoft, marginTop: 1 },
+  nextCall: { width: 38, height: 38, borderRadius: 19, backgroundColor: t.c.success, alignItems: 'center', justifyContent: 'center' },
 
   hero: {
-    backgroundColor: t.c.primary, borderRadius: radius.xxl, padding: 22, paddingBottom: 20, overflow: 'hidden', ...glow(t),
+    backgroundColor: t.c.primary, borderRadius: radius.xxl, padding: 18, paddingBottom: 16, overflow: 'hidden', ...glow(t),
   },
   heroArt: { position: 'absolute', right: -36, bottom: -42, transform: [{ rotate: '-14deg' }] },
-  heroKicker: { fontSize: 14, fontWeight: '700', color: 'rgba(255,255,255,0.86)' },
-  heroRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10, marginTop: 2 },
-  heroNum: { fontSize: 60, fontWeight: '800', letterSpacing: -2.5, color: '#FFFFFF', fontVariant: ['tabular-nums'] },
-  heroUnit: { fontSize: 20, fontWeight: '800', letterSpacing: -0.4, color: '#FFFFFF' },
-  heroSub: { fontSize: 14, fontWeight: '500', color: 'rgba(255,255,255,0.86)', marginTop: 2 },
+  heroKicker: { fontSize: 13.5, fontWeight: '700', color: 'rgba(255,255,255,0.86)' },
+  heroRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 0 },
+  heroNum: { fontSize: 46, fontWeight: '800', letterSpacing: -2, color: '#FFFFFF', fontVariant: ['tabular-nums'] },
+  heroUnit: { fontSize: 18, fontWeight: '800', letterSpacing: -0.4, color: '#FFFFFF' },
+  heroSub: { fontSize: 13.5, fontWeight: '500', color: 'rgba(255,255,255,0.86)', marginTop: 0 },
   heroBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'flex-start', marginTop: 18,
-    backgroundColor: '#FFFFFF', borderRadius: radius.pill, paddingLeft: 18, paddingRight: 6, height: 46,
+    flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'flex-start', marginTop: 12,
+    backgroundColor: '#FFFFFF', borderRadius: radius.pill, paddingLeft: 16, paddingRight: 5, height: 40,
   },
-  heroBtnText: { fontSize: 15, fontWeight: '800', color: t.c.primary },
-  heroBtnArrow: { width: 34, height: 34, borderRadius: 17, backgroundColor: t.c.primary, alignItems: 'center', justifyContent: 'center' },
-
-  tiles: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.lg, marginBottom: space.sm },
-  tile: { width: '23%', alignItems: 'center', gap: 7 },
-  tileIcon: { width: '100%', aspectRatio: 1, maxWidth: 72, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  tileText: { fontSize: 12.5, fontWeight: '700', color: t.c.textSoft },
+  heroBtnText: { fontSize: 14.5, fontWeight: '800', color: t.c.primary },
+  heroBtnArrow: { width: 30, height: 30, borderRadius: 15, backgroundColor: t.c.primary, alignItems: 'center', justifyContent: 'center' },
 
   sectionHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: space.lg, marginBottom: space.md },
   sectionTitle: { ...type.overline, fontSize: 19, color: t.c.text },

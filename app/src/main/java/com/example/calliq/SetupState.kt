@@ -82,6 +82,8 @@ object SetupState {
         // Lets "Call" in the app (and "Call now" on a callback reminder) dial straight away instead of
         // stopping at the dialer.
         all += Manifest.permission.CALL_PHONE
+        // Lets the panel's "Send SMS" text a student from this phone's SIM.
+        all += Manifest.permission.SEND_SMS
         return all.filter { !granted(ctx, it) }
     }
 

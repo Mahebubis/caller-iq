@@ -38,7 +38,7 @@ class CallPresenceWorker(
             else -> CallPresence.STATE_ENDED
         }
 
-        val ok = CallPresence.post(CallPresence.endpoint(app), CallPresence.payload(app, state).toString())
+        val ok = !CallPresence.tracked(app) || CallPresence.post(CallPresence.endpoint(app), CallPresence.payload(app, state).toString())
         Log.d("CallPresenceWorker", "Heartbeat '$state' sent=$ok")
 
         if (state == CallPresence.STATE_ENDED) {
