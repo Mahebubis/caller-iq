@@ -125,14 +125,51 @@ object DialRemote {
         }
     }
 
+    private const val RETRY = "retry:"
+
+    /** Up to 20 minutes, then a few seconds more so the network has let go of the call. */
+    private fun waitForCallEnd(ctx: Context) {
+        val end = System.currentTimeMillis() + 20 * 60_000L
+        var was = false
+        while (callActive(ctx) && System.currentTimeMillis() < end) { was = true; Thread.sleep(3_000) }
+        if (was) Thread.sleep(4_000)
+    }
+
     private fun handle(ctx: Context, c: Cmd) {
         Log.d(TAG, "order from the panel: ${c.cmd}")
         // "Call back" in the panel: ring the number right here, whatever screen the phone is on.
         if (c.cmd == "call") { c.number?.let { placeCall(ctx, it, c.sim) }; return }
         // "Send SMS" in the panel: text the student from this phone's SIM, then say whether it went.
+        // The network refuses texts on a SIM that is on a call (seen: code 101, network error 38),
+        // so an order that arrives mid-call waits for the call to end (the panel is told), and a
+        // "try again" answer is retried once. Its own thread: waiting must not hold up other orders.
         if (c.cmd == "sms") {
-            val err = if (c.number.isNullOrBlank() || c.body.isNullOrBlank()) "No number or message" else sendSms(ctx, c.number, c.body, c.sim)
-            report(ctx, c.id, err)
+            Thread {
+                var note: String? = null
+                val err = if (c.number.isNullOrBlank() || c.body.isNullOrBlank()) "No number or message" else {
+                    // Mid-call: try anyway; if the network refuses on that SIM, use the other SIM;
+                    // only if both refuse, hold it until the call ends.
+                    var e = sendSms(ctx, c.number, c.body, c.sim)
+                    if (e != null && e.startsWith(RETRY) && callActive(ctx)) {
+                        val other = when (c.sim) { 1 -> 2; 2 -> 1; else -> null }
+                        if (other != null && SimResolver.infoForSlot(ctx, other) != null) {
+                            Log.d(TAG, "SIM ${c.sim} refused mid-call; trying SIM $other")
+                            if (sendSms(ctx, c.number, c.body, other) == null) { e = null; note = "Sent from SIM $other: SIM ${c.sim} was on a call" }
+                        }
+                        if (e != null) {
+                            report(ctx, c.id, null, waiting = true)
+                            waitForCallEnd(ctx)
+                            e = sendSms(ctx, c.number, c.body, c.sim)
+                            if (e == null) note = "Sent after the call ended"
+                        }
+                    } else if (e != null && e.startsWith(RETRY)) {
+                        Thread.sleep(8_000)
+                        e = sendSms(ctx, c.number, c.body, c.sim)
+                    }
+                    e?.removePrefix(RETRY)
+                }
+                report(ctx, c.id, err, note = note)
+            }.start()
             return
         }
         if (c.cmd == "end" || c.cmd == "shift") hangUp(ctx)
@@ -203,6 +240,7 @@ object DialRemote {
                         SmsManager.RESULT_ERROR_NO_SERVICE -> "No mobile signal on that SIM"
                         SmsManager.RESULT_ERROR_RADIO_OFF -> "The phone's mobile network is off"
                         SmsManager.RESULT_ERROR_NULL_PDU -> "The message could not be built"
+                        101, 102, SmsManager.RESULT_ERROR_GENERIC_FAILURE -> RETRY + "The network did not take it (code $resultCode); try again in a minute"
                         else -> "The SIM could not send it (code $resultCode); check its SMS balance"
                     }
                     if (left.decrementAndGet() <= 0) done.countDown()
@@ -229,11 +267,11 @@ object DialRemote {
     }
 
     /** Tells dialer.php whether an sms order went out ([error] null = sent). */
-    private fun report(ctx: Context, id: Int, error: String?) {
+    private fun report(ctx: Context, id: Int, error: String?, waiting: Boolean = false, note: String? = null) {
         try {
             val body = JSONObject().apply {
                 put("action", "result"); put("app_key", CallIqConfig.APP_KEY); put("device_id", CallIqConfig.deviceId(ctx))
-                put("id", id); put("ok", error == null); if (error != null) put("error", error)
+                put("id", id); put("ok", error == null); if (error != null) put("error", error) else if (note != null) put("error", note); if (waiting) put("waiting", true)
             }.toString().toByteArray(Charsets.UTF_8)
             val conn = (URL(CallIqConfig.siblingEndpoint(ctx, "dialer.php")).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"; doOutput = true
